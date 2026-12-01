@@ -255,7 +255,7 @@ echo "$TASK" | quill exec [flags] -
     call, normally after one step, with `status` and `final_text` as usual. It never ends
     `blocked`.
   - A tool call that comes back anyway is refused as an unknown tool, `raise_blocker`
-    included, and the run continues.
+    included, and never runs.
   - The system prompt is a variant that names no tools: it keeps the rules and the
     precedence, and asks the model to say in its reply when the task is unclear, conflicts
     with repository guidance, or cannot be done from what it was given.
@@ -505,7 +505,8 @@ Fields in format 2:
   Fields that do not apply are empty or 0. `blocker` has `reason`, `summary`, `details`, and `question`
   (see Blockers).
 - A tool call that never started gets no item events: the run stopped first, or the model
-  called `raise_blocker` in the same response. A response cut off by `max_tokens` runs
+  called `raise_blocker` in the same response (not under `--tools none`, where
+  `raise_blocker` is an unknown tool and stops nothing). A response cut off by `max_tokens` runs
   none of its calls; each gets both item events with an error result.
 
 Compatibility (2026-11-17):
