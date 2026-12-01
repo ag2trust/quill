@@ -160,11 +160,15 @@ func (r *Registry) SetRemote(remote Remote, names []string) {
 }
 
 // AppendDefinitions returns the JSON array defs with extra appended, leaving
-// the bytes of both unchanged.
+// the bytes of both unchanged. defs may be empty ([]).
 func AppendDefinitions(defs json.RawMessage, extra []json.RawMessage) json.RawMessage {
 	out := append(json.RawMessage(nil), bytes.TrimSuffix(defs, []byte("]"))...)
+	sep := !bytes.Equal(bytes.TrimSpace(out), []byte("["))
 	for _, e := range extra {
-		out = append(append(out, ','), e...)
+		if sep {
+			out = append(out, ',')
+		}
+		out, sep = append(out, e...), true
 	}
 	return append(out, ']')
 }

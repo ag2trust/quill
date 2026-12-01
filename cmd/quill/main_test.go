@@ -712,3 +712,33 @@ func TestE2EUnknownSessionProfileIsBadUsage(t *testing.T) {
 		t.Errorf("sent %d requests", n)
 	}
 }
+
+// A none session must hold no tools. A hand-edited header with MCP tools is
+// refused, so MCP tools never run while run.started says none.
+func TestE2ENoneSessionWithToolsIsBadUsage(t *testing.T) {
+	for name, defs := range map[string]string{
+		"mcp":      `[{"name":"mcp__x","description":"d","input_schema":{"type":"object"}}]`,
+		"built-in": `[{"name":"shell","description":"d","input_schema":{"type":"object"}}]`,
+		"null":     `null`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			ws, sess := t.TempDir(), filepath.Join(t.TempDir(), "s.jsonl")
+			h := `{"type":"session","format":2,"model":"claude-opus-5-5","effort":"high","tool_profile":"none","system":"s","tools":` + defs + "}\n"
+			if err := os.WriteFile(sess, []byte(h), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			fake := fakeapi.New(t)
+			args := []string{"--workspace", ws, "--session", sess}
+			if name == "mcp" {
+				args = append(args, "--mcp-url", "http://127.0.0.1:1/mcp")
+			}
+			r := runQuill(t, fake, "more", args...)
+			if r.code != 2 || r.stdout != "" || !strings.Contains(r.stderr, "invalid tools in session header") {
+				t.Errorf("exit = %d, stdout = %q, stderr = %q", r.code, r.stdout, r.stderr)
+			}
+			if n := len(fake.Requests()); n != 0 {
+				t.Errorf("sent %d requests", n)
+			}
+		})
+	}
+}

@@ -219,6 +219,14 @@ func TestAppendDefinitionsAndRemoteNames(t *testing.T) {
 	if _, err := RemoteNames(json.RawMessage(`{"not":"an array"}`)); err == nil {
 		t.Error("RemoteNames accepted a non-array")
 	}
+	// An empty base, as with the none profile, stays valid JSON.
+	empty := NewRegistry(None, "/x", nil).Definitions()
+	if got := AppendDefinitions(empty, extra); string(got) != "["+string(extra[0])+","+string(extra[1])+"]" || !json.Valid(got) {
+		t.Errorf("empty base: got %s", got)
+	}
+	if got := AppendDefinitions(empty, nil); string(got) != "[]" {
+		t.Errorf("empty base, no extra: got %s", got)
+	}
 }
 
 type fakeRemote struct{ got string }
