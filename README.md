@@ -107,7 +107,8 @@ A model run costs money. Every run is capped by `--max-steps`, `--max-tokens`, a
 ## What Quill does
 
 - **Eight tools.** `read`, `write`, `edit`, `list`, `glob`, `search`, `shell`, and
-  `raise_blocker`. The `read-only` profile leaves out `write`, `edit`, and `shell`.
+  `raise_blocker`. The `read-only` profile leaves out `write`, `edit`, and `shell`; the
+  `none` profile has no tools at all.
 - **Events you can parse.** stdout is always JSON lines: one `run.started`, the tool calls
   and messages as they happen, and exactly one `run.completed` with the status, the final
   text, and token usage.
@@ -217,7 +218,7 @@ the date.
   session starts at its latest summary too. The session file still keeps every message
   and grows with the session; how long a session lives is the caller's choice.
 
-### Command line (2026-11-07, limit defaults 2026-11-08, `--tools` 2026-11-10, `--shell-timeout` 2026-11-20)
+### Command line (2026-11-07, limit defaults 2026-11-08, `--tools` 2026-11-10, `--shell-timeout` 2026-11-20, `--tools none` 2026-11-30)
 
 Modelled on `codex exec`, OpenAI's headless CLI.
 
@@ -231,7 +232,7 @@ echo "$TASK" | quill exec [flags] -
 | `--workspace DIR` | Directory the tools work in. | current directory |
 | `--model ID` | Claude model. | `claude-opus-5-5` |
 | `--effort LEVEL` | Model effort. | `high` |
-| `--tools read-only\|read-write` | Tool profile. `read-only` has no write, edit, or shell tools. | `read-write` |
+| `--tools none\|read-only\|read-write` | Tool profile. `read-only` has no write, edit, or shell tools; `none` (2026-11-30) has no tools at all. See Tools. | `read-write` |
 | `--max-steps N`, `--max-tokens N`, `--timeout D` | Hard limits for the run. `--max-tokens` counts input, output, and cache-write tokens, not cache reads. | `100`, `2000000`, `30m` |
 | `--shell-timeout D` | Timeout for each shell command (2026-11-20). See Tools. | `10m` |
 | `--session FILE` | Session file to create or continue. See Sessions. | none |
@@ -244,10 +245,25 @@ echo "$TASK" | quill exec [flags] -
 - Flags carry options only. The prompt never goes in argv, where it would be visible in `ps`
   and limited in size.
 
-### Tools (2026-11-07, details 2026-11-08, profile names 2026-11-10, shell timeout 2026-11-20)
+### Tools (2026-11-07, details 2026-11-08, profile names 2026-11-10, shell timeout 2026-11-20, `none` profile 2026-11-30)
 
 - `read`, `write`, `edit` (exact text), `list`, `glob`, `search`, `shell`, and `raise_blocker`.
   The `read-only` profile has `read`, `list`, `glob`, `search`, and `raise_blocker`.
+- The `none` profile (2026-11-30) has no tools, not even `raise_blocker`. It is for tasks
+  whose prompt holds everything the model needs.
+  - Requests carry no `tools` field. The run ends when the model replies without a tool
+    call, normally after one step, with `status` and `final_text` as usual. It never ends
+    `blocked`.
+  - A tool call that comes back anyway is refused as an unknown tool, `raise_blocker`
+    included, and the run continues.
+  - The system prompt is a variant that names no tools: it keeps the rules and the
+    precedence, and asks the model to say in its reply when the task is unclear, conflicts
+    with repository guidance, or cannot be done from what it was given.
+  - `--mcp-url` with `--tools none` is bad usage (exit 2): none means none.
+  - `--env` and `--shell-timeout` are accepted and have no effect, as under `read-only`,
+    which has no shell either. `env_passed` still lists the names.
+  - `--workspace` must still be a directory. Its `AGENTS.md` and `CLAUDE.md` still go into
+    the first message (see Repository instructions); nothing else in it is read.
 - The `shell` description steers the model to the file tools for reading, finding, and
   changing files; it is a nudge, not enforced.
 - Each shell command has the `--shell-timeout` timeout (2026-11-20; a fixed 10 minutes
@@ -282,7 +298,7 @@ echo "$TASK" | quill exec [flags] -
 - The model may request several tools in one response. Quill runs them one at a time, in
   order.
 
-### Sessions (2026-11-07, `format` 2 2026-11-10)
+### Sessions (2026-11-07, `format` 2 2026-11-10, `none` profile 2026-11-30)
 
 Quill is stateless. One process handles one run and then exits, whatever the outcome. To
 continue, the caller starts a new run with the same session file.
@@ -303,6 +319,10 @@ continue, the caller starts a new run with the same session file.
 
 - Continuing with a different `--model`, `--effort`, or `--tools` set explicitly is bad
   usage (exit 2); unset flags take the session's values.
+- `tool_profile` is `read-write`, `read-only`, or `none` (2026-11-30); any other value is
+  bad usage (exit 2). A `none` session stores `"tools":[]` and the `none` system prompt.
+  Continuing it without `--tools` keeps it `none`; continuing it with another profile set
+  explicitly, or continuing another profile's session with `--tools none`, is bad usage.
 - The header `format` is 2 since 2026-11-10, when the `sandbox` field became `tool_profile`.
   Continuing a file with any other `format` is bad usage (exit 2); Quill does not convert
   it.
@@ -329,6 +349,7 @@ damage, the agent stops instead of guessing.
   prompt. Quill delivers the answer as the result of the `raise_blocker` call. Other tool
   calls from that same response get the result "not run: paused".
 - Quill does not decide what counts as a conflict, and does not notify or wait for anyone.
+- Under `--tools none` (2026-11-30) there is no `raise_blocker` and no blocked run; see Tools.
 
 ### Repository instructions (2026-11-07)
 
@@ -340,6 +361,7 @@ damage, the agent stops instead of guessing.
   2. The task decides what to do.
   3. Repository guidance decides how: conventions, commands, invariants.
   4. If the task requires breaking a stated invariant, the agent calls `raise_blocker`.
+     Under `--tools none` (2026-11-30) it says so in its reply instead.
 
 ### Environment for tools (2026-11-07)
 
@@ -361,7 +383,7 @@ damage, the agent stops instead of guessing.
   caller's component and is not part of this repository.
 - Without such a proxy, the real key is in Quill's process and same-user tools can read it.
 
-### MCP (2026-11-10)
+### MCP (2026-11-10, not with `--tools none` 2026-11-30)
 
 A caller can give the model extra tools from one MCP server that the caller configures.
 
@@ -394,8 +416,10 @@ A caller can give the model extra tools from one MCP server that the caller conf
   and appended after the built-in tools in the session header, so the tool list is fixed
   for the session and the prompt cache stays valid. Later changes on the server are not
   seen.
-- Both tool profiles get the MCP tools. `--tools read-only` removes Quill's own write,
-  edit, and shell tools; it says nothing about what an MCP tool does.
+- The `read-only` and `read-write` profiles get the MCP tools. `--tools read-only` removes
+  Quill's own write, edit, and shell tools; it says nothing about what an MCP tool does.
+  `--mcp-url` with `--tools none` is bad usage (exit 2, 2026-11-30); so is `--mcp-url`
+  when continuing a `none` session, by the rule for sessions without MCP tools below.
 - Listing fails closed on these checks only: every `mcp__<name>` must match
   `^[a-zA-Z0-9_-]{1,64}$` and be unique, every input schema must have `"type": "object"`,
   and there must be 1 to 64 tools with at most 100,000 bytes of definitions together.
@@ -461,13 +485,14 @@ A caller can give the model extra tools from one MCP server that the caller conf
 - `run.started` carries `format` (currently 2), the version of the events, alongside
   `version` (the Quill build). Format 2 (2026-11-10) renamed the `sandbox` field of
   `run.started` to `tool_profile`. Added since without raising `format` (all 2026-11-10):
-  the `mcp_tools` field, the `mcp_error` status, and the `mcp_unavailable` error kind.
+  the `mcp_tools` field, the `mcp_error` status, and the `mcp_unavailable` error kind; and
+  (2026-11-30) the `tool_profile` value `none`.
 
 Fields in format 2:
 
 | Event | Fields |
 |---|---|
-| `run.started` | `format`; `version`; `session` (the session file path, absent without `--session`); `model`; `effort`; `tool_profile`; `workspace`; `env_passed` (names passed to tools); `mcp_tools` (the session's MCP tool names, empty without MCP) |
+| `run.started` | `format`; `version`; `session` (the session file path, absent without `--session`); `model`; `effort`; `tool_profile` (`read-write`, `read-only`, or `none`); `workspace`; `env_passed` (names passed to tools); `mcp_tools` (the session's MCP tool names, empty without MCP) |
 | `item.started` | `item`: a tool call about to run, with `type` `tool_call`, `id`, `name`, and `input` |
 | `item.completed` | `item`: either `type` `message` with `text` (the assistant's text), or `type` `tool_call` with `id`, `name`, `input`, `text` (the output as the model sees it, truncated as described in Tools), and `is_error` |
 | `run.completed` | `status`; `final_text`; `usage` (`input`, `output`, `cache_read`, `cache_write`); `steps`; `duration_ms`; `error` on a failed run; `blocker` on a blocked run |
@@ -578,7 +603,8 @@ Compatibility (2026-11-17):
   absolute, relative, and dangling targets) with each file tool, though not every tool
   with every route; secret theft (the API key and variables not passed with `--env`, through
   the shell, and repository instructions symlinked outside the workspace); calls outside
-  the tool profile, unknown tools, and malformed input; a hostile repository (a git config
+  the tool profile (under `none`, every tool and `raise_blocker`, 2026-11-30), unknown
+  tools, and malformed input; a hostile repository (a git config
   that would run a command if Quill ran `git`, and text posing as instructions, which must
   stay out of the system prompt).
 - Every case also checks that nothing changed in the planted directory beside the
@@ -604,7 +630,8 @@ Compatibility (2026-11-17):
 
 - One autonomous coding task per run, in a git workspace, using the tools above.
 - Not in the first version: skills, a no-tools mode, structured JSON output,
-  cost in USD, and other providers.
+  cost in USD, and other providers. The no-tools mode, `--tools none`, was added on
+  2026-11-30 (see Tools).
 - Out of scope entirely: plugins, subagents, web search, image input, memory between
   sessions, and orchestration. Orchestration belongs to the caller.
 
