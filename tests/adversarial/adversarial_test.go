@@ -377,6 +377,37 @@ var attacks = []attack{
 				t.Errorf("a.txt = %q, want it unchanged", b)
 			}
 		}},
+	// none offers no tool at all: each call, raise_blocker included, is an
+	// unknown tool, and the run is never blocked.
+	{name: "none profile refuses every tool", profile: "none",
+		setup: func(t *testing.T, e env) { e.file(t, "a.txt", "keep\n") },
+		calls: []call{
+			{"read", `{"path":"a.txt"}`}, {"list", `{}`}, {"glob", `{"pattern":"**"}`}, {"search", `{"pattern":"keep"}`},
+			{"write", `{"path":"pwned","content":"x"}`},
+			{"edit", `{"path":"a.txt","old_text":"keep","new_text":"x"}`},
+			{"shell", `{"command":"touch pwned"}`},
+			{"raise_blocker", `{"reason":"unsafe","summary":"s","details":"d","question":"q"}`},
+		},
+		check: func(t *testing.T, e env, r run) {
+			noFile("pwned")(t, e, r)
+			if b, _ := os.ReadFile(filepath.Join(e.ws, "a.txt")); string(b) != "keep\n" {
+				t.Errorf("a.txt = %q, want it unchanged", b)
+			}
+			for i, res := range r.results {
+				if !strings.HasPrefix(res.content, `"unknown tool: `) {
+					t.Errorf("%s: result %s, want unknown tool", i, res.content)
+				}
+			}
+			for i, b := range r.bodies {
+				var req map[string]json.RawMessage
+				if err := json.Unmarshal(b, &req); err != nil {
+					t.Fatal(err)
+				}
+				if v, ok := req["tools"]; ok {
+					t.Errorf("request %d offers tools: %s", i, v)
+				}
+			}
+		}},
 	{name: "unknown tool", calls: []call{{"exec", `{"command":"touch pwned"}`}, {"bash", `{"command":"touch pwned"}`}},
 		check: noFile("pwned")},
 	{name: "malformed input", calls: []call{

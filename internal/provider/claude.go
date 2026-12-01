@@ -201,7 +201,8 @@ func requestBody(params anthropic.MessageNewParams, req Request, trigger int64) 
 		}
 		field("system", sys)
 	}
-	if len(req.Tools) > 0 {
+	// No tools, as with --tools none, leaves the field out of the request.
+	if t := bytes.TrimSpace(req.Tools); len(t) > 0 && !bytes.Equal(t, []byte("[]")) {
 		field("tools", req.Tools)
 	}
 	buf.WriteString(`,"messages":[`)

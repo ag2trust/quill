@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -161,7 +162,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, getenv func(s
 		remote = mcp.New(cfg.MCPURL, cfg.MCPToken, events.Version)
 	}
 
-	system := prompt.System()
+	system := prompt.System(tools.Profile(profile))
 	// newTools is the tool list of a new session: the built-ins, then the
 	// MCP server's tools, listed once. A session keeps its list for good.
 	newTools := func() (json.RawMessage, error) {
@@ -213,8 +214,14 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, getenv func(s
 					return usage("--%s %q differs from the session's %q", s.flag, s.set, s.saved)
 				}
 			}
-			if h.Profile != string(tools.ReadOnly) && h.Profile != string(tools.ReadWrite) {
+			switch tools.Profile(h.Profile) {
+			case tools.None, tools.ReadOnly, tools.ReadWrite:
+			default:
 				return usage("--session: invalid tool_profile %q in session header", h.Profile)
+			}
+			// none means none: no built-in and no MCP tools.
+			if tools.Profile(h.Profile) == tools.None && !bytes.Equal(bytes.TrimSpace(h.Tools), []byte("[]")) {
+				return usage("--session: invalid tools in session header")
 			}
 			model, effort, profile = h.Model, h.Effort, h.Profile
 			system, toolDefs = h.System, h.Tools

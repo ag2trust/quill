@@ -1,7 +1,7 @@
 # Open Questions
 
 Subjects to discuss. Nothing here is decided. See "Decided" in `README.md`; when a question is
-decided, move it there with the date. Started 2026-10-31, last revised 2026-11-21.
+decided, move it there with the date. Started 2026-10-31, last revised 2026-11-30.
 
 "Leaning" is a starting position to challenge, not a decision.
 
@@ -22,8 +22,8 @@ model, capped by the flag, could be added later.
 ## 3. Scope
 
 1. What does the built-in system prompt say, beyond the safety rules and precedence order?
-2. When do structured output and a no-tools mode come in? (A minimal MCP client was decided
-   2026-11-10.)
+2. When does structured output come in? (A minimal MCP client was decided 2026-11-10, and
+   a no-tools mode, `--tools none`, 2026-11-30; see Tools in `README.md`.)
 
 ## 4. Safety
 

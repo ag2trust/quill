@@ -198,7 +198,7 @@ func runPhase(t *testing.T, ws, sessPath, task string) phase {
 	f, _, err := session.Open(sessPath, session.Header{
 		// High effort so the model is likely to think, as in TestLiveCompaction.
 		Model: "claude-haiku-5-5", Effort: "high", Profile: string(tools.ReadWrite),
-		System: prompt.System(), Tools: registry.Definitions(),
+		System: prompt.System(tools.ReadWrite), Tools: registry.Definitions(),
 	})
 	if err != nil {
 		t.Fatal(err)
