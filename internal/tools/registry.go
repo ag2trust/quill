@@ -16,6 +16,8 @@ type Profile string
 const (
 	ReadOnly  Profile = "read-only"
 	ReadWrite Profile = "read-write"
+	// None exposes no tools at all, not even raise_blocker.
+	None Profile = "none"
 )
 
 // BlockerTool is handled by the run loop, never by the registry.
@@ -123,10 +125,14 @@ var (
 var blockerReasons = []string{"conflict", "unclear_task", "missing_access", "unsafe"}
 
 // NewRegistry builds a registry. shell may be nil (then the shell tool errors).
+// Any profile other than ReadWrite and None gets the read-only tools.
 func NewRegistry(profile Profile, workspace string, shell Shell) *Registry {
 	list := []definition{defRead, defList, defGlob, defSearch, defBlocker}
-	if profile == ReadWrite {
+	switch profile {
+	case ReadWrite:
 		list = []definition{defRead, defWrite, defEdit, defList, defGlob, defSearch, defShell, defBlocker}
+	case None:
+		list = []definition{} // marshals as [], not null
 	}
 	allowed := map[string]bool{}
 	for _, d := range list {
@@ -141,6 +147,9 @@ func NewRegistry(profile Profile, workspace string, shell Shell) *Registry {
 
 // Definitions returns the tool definitions as a JSON array, byte-identical across calls.
 func (r *Registry) Definitions() json.RawMessage { return append(json.RawMessage(nil), r.defs...) }
+
+// Offers reports whether the profile has the built-in tool name.
+func (r *Registry) Offers(name string) bool { return r.allowed[name] }
 
 // SetRemote sends calls to the tools in names, and only those, to remote.
 func (r *Registry) SetRemote(remote Remote, names []string) {

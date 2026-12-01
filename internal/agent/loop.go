@@ -179,7 +179,7 @@ func (l *Loop) Run(ctx, limitCtx context.Context, next ...json.RawMessage) event
 
 		default:
 			for _, tu := range resp.ToolUses {
-				if tu.Name != tools.BlockerTool {
+				if tu.Name != tools.BlockerTool || !l.Registry.Offers(tools.BlockerTool) {
 					continue
 				}
 				if b, err := tools.DecodeBlocker(tu.Input); err == nil {
@@ -236,9 +236,10 @@ func (l *Loop) runTools(ctx context.Context, uses []provider.ToolUse, interrupte
 	return results, stopped
 }
 
-// runTool runs one tool call; raise_blocker reaches here only with invalid input.
+// runTool runs one tool call; raise_blocker reaches here only with invalid
+// input, or when the profile does not offer it and the registry refuses it.
 func (l *Loop) runTool(ctx context.Context, tu provider.ToolUse) tools.Result {
-	if tu.Name == tools.BlockerTool {
+	if tu.Name == tools.BlockerTool && l.Registry.Offers(tools.BlockerTool) {
 		_, err := tools.DecodeBlocker(tu.Input)
 		return tools.Result{Content: err.Error(), IsError: true}
 	}

@@ -112,9 +112,13 @@ func Parse(args []string, stdin io.Reader, getenv func(string) string) (Config, 
 		return Config{}, usagef("invalid --effort %q (low|medium|high|xhigh|max)", c.Effort)
 	}
 	switch c.Profile {
-	case "read-only", "read-write":
+	case "none", "read-only", "read-write":
 	default:
-		return Config{}, usagef("invalid --tools %q (read-only|read-write)", c.Profile)
+		return Config{}, usagef("invalid --tools %q (none|read-only|read-write)", c.Profile)
+	}
+	// The URL is not echoed: it may carry something private.
+	if c.Profile == "none" && mcpURL != "" {
+		return Config{}, usagef("--mcp-url cannot be used with --tools none: that profile has no tools")
 	}
 
 	for _, n := range envs {

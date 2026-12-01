@@ -65,7 +65,9 @@ func TestUsageErrors(t *testing.T) {
 		{"two positionals", []string{"exec", "a", "b"}, "", keyEnv},
 		{"empty stdin", []string{"exec", "-"}, "  \n", keyEnv},
 		{"bad effort", []string{"exec", "--effort", "extreme", "x"}, "", keyEnv},
-		{"bad tools", []string{"exec", "--tools", "none", "x"}, "", keyEnv},
+		{"bad tools", []string{"exec", "--tools", "all", "x"}, "", keyEnv},
+		{"mcp url with tools none", []string{"exec", "--tools", "none", "--mcp-url", "https://example.com/mcp", "x"}, "", keyEnv},
+		{"mcp url before tools none", []string{"exec", "--mcp-url", "https://example.com/mcp", "x", "--tools", "none"}, "", keyEnv},
 		{"removed sandbox flag", []string{"exec", "--sandbox", "read-only", "x"}, "", keyEnv},
 		{"env api key", []string{"exec", "--env", "ANTHROPIC_API_KEY", "x"}, "", keyEnv},
 		{"env mcp token", []string{"exec", "--env", "QUILL_MCP_TOKEN", "x"}, "", keyEnv},
@@ -159,5 +161,30 @@ func TestMCPURLErrorDoesNotEchoValue(t *testing.T) {
 		if err == nil || strings.Contains(err.Error(), "s3cret") || strings.Contains(err.Error(), "example.com") {
 			t.Errorf("%s: err = %v", u, err)
 		}
+	}
+}
+
+func TestToolsNone(t *testing.T) {
+	// --env and --shell-timeout are accepted, as with read-only, which has no
+	// shell either.
+	c, err := Parse([]string{"exec", "--tools", "none", "--env", "A_VAR", "--shell-timeout", "1m", "x"}, strings.NewReader(""), keyEnv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Profile != "none" || !c.Explicit["tools"] || len(c.EnvNames) != 1 || c.ShellTimeout != time.Minute {
+		t.Fatalf("config: %+v", c)
+	}
+	// The refusal names the clash and does not echo the URL.
+	_, err = Parse([]string{"exec", "--tools", "none", "--mcp-url", "https://example.com/s3cret", "x"}, strings.NewReader(""),
+		env(map[string]string{"ANTHROPIC_API_KEY": "k", "QUILL_MCP_TOKEN": "tok"}))
+	var ue *UsageError
+	if !errors.As(err, &ue) || !strings.Contains(err.Error(), "--mcp-url") || !strings.Contains(err.Error(), "--tools none") ||
+		strings.Contains(err.Error(), "s3cret") || strings.Contains(err.Error(), "example.com") {
+		t.Fatalf("err = %v", err)
+	}
+	// An invalid --tools lists every profile.
+	_, err = Parse([]string{"exec", "--tools", "all", "x"}, strings.NewReader(""), keyEnv)
+	if err == nil || !strings.Contains(err.Error(), "none|read-only|read-write") {
+		t.Fatalf("err = %v", err)
 	}
 }

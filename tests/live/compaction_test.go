@@ -205,7 +205,7 @@ func TestLiveCompaction(t *testing.T) {
 		Opts: agent.Options{
 			// High effort so the model is likely to think: thinking blocks in
 			// turns after the compaction block are then replayed.
-			Model: "claude-haiku-5-5", Effort: "high", System: prompt.System(), Tools: registry.Definitions(),
+			Model: "claude-haiku-5-5", Effort: "high", System: prompt.System(tools.ReadWrite), Tools: registry.Definitions(),
 			MaxSteps: 30, MaxTokens: 1500000,
 		},
 	}

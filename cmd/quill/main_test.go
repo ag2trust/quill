@@ -257,9 +257,9 @@ func TestE2EBlockedThenResume(t *testing.T) {
 
 func TestE2EResumeModelMismatch(t *testing.T) {
 	for _, flag := range [][]string{
-		{"--model", "claude-haiku-5-5"}, {"--effort", "low"}, {"--tools", "read-only"},
+		{"--model", "claude-haiku-5-5"}, {"--effort", "low"}, {"--tools", "read-only"}, {"--tools", "none"},
 	} {
-		t.Run(flag[0][2:], func(t *testing.T) {
+		t.Run(flag[0][2:]+"="+flag[1], func(t *testing.T) {
 			ws, sess := t.TempDir(), filepath.Join(t.TempDir(), "s.jsonl")
 			r := runQuill(t, fakeapi.New(t, fakeapi.TextReply("done", events.Usage{})), "task", "--workspace", ws, "--session", sess)
 			if r.code != 0 {
@@ -575,5 +575,140 @@ func TestE2EOldSessionFormatIsBadUsage(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(sess); string(b) != old {
 		t.Errorf("session file changed: %q", b)
+	}
+}
+
+// systemText returns the text of the request's single system block.
+func systemText(t *testing.T, req apiRequest) string {
+	t.Helper()
+	var sys []struct {
+		Text string `json:"text"`
+	}
+	if err := json.Unmarshal(req.System, &sys); err != nil || len(sys) != 1 {
+		t.Fatalf("system = %s, %v", req.System, err)
+	}
+	return sys[0].Text
+}
+
+// sessionHeader decodes line 1 of a session file.
+func sessionHeader(t *testing.T, path string) map[string]json.RawMessage {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var h map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(strings.SplitN(string(b), "\n", 2)[0]), &h); err != nil {
+		t.Fatal(err)
+	}
+	return h
+}
+
+func TestE2EToolsNone(t *testing.T) {
+	fake := fakeapi.New(t, fakeapi.TextReply("label: bug", events.Usage{Input: 10, Output: 2}))
+	// --env and --shell-timeout are accepted and have no effect, as with read-only.
+	r := runQuill(t, fake, "classify this", "--workspace", t.TempDir(), "--tools", "none", "--env", "HOME", "--shell-timeout", "1m")
+	if r.code != 0 {
+		t.Fatalf("exit = %d, want 0; stderr: %s", r.code, r.stderr)
+	}
+	if r.lines[0]["tool_profile"] != "none" {
+		t.Errorf("run.started tool_profile = %v", r.lines[0]["tool_profile"])
+	}
+	if l := last(t, r); l["status"] != "completed" || l["final_text"] != "label: bug" || l["steps"] != float64(1) {
+		t.Errorf("run.completed = %v", l)
+	}
+	reqs := fake.Requests()
+	if len(reqs) != 1 {
+		t.Fatalf("sent %d requests, want 1", len(reqs))
+	}
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal(reqs[0], &top); err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []string{"tools", "tool_choice"} {
+		if v, ok := top[k]; ok {
+			t.Errorf("request has %q: %s", k, v)
+		}
+	}
+	if sys := systemText(t, request(t, reqs[0])); strings.Contains(sys, "raise_blocker") || !strings.HasPrefix(sys, "You are Quill,") {
+		t.Errorf("system prompt names raise_blocker or is not Quill's: %q", sys)
+	}
+}
+
+func TestE2EToolsNoneMCPURLIsBadUsage(t *testing.T) {
+	fake := fakeapi.New(t)
+	r := runQuill(t, fake, "task", "--workspace", t.TempDir(), "--tools", "none", "--mcp-url", "http://127.0.0.1:1/mcp")
+	if r.code != 2 || r.stdout != "" || !strings.Contains(r.stderr, "--tools none") || strings.Contains(r.stderr, "127.0.0.1") {
+		t.Errorf("exit = %d, stdout = %q, stderr = %q", r.code, r.stdout, r.stderr)
+	}
+	if n := len(fake.Requests()); n != 0 {
+		t.Errorf("sent %d requests", n)
+	}
+}
+
+func TestE2EToolsNoneSession(t *testing.T) {
+	ws, sess := t.TempDir(), filepath.Join(t.TempDir(), "s.jsonl")
+	fake1 := fakeapi.New(t, fakeapi.TextReply("first", events.Usage{}))
+	r := runQuill(t, fake1, "task", "--workspace", ws, "--session", sess, "--tools", "none")
+	if r.code != 0 {
+		t.Fatalf("run 1 exit = %d; stderr: %s", r.code, r.stderr)
+	}
+	h := sessionHeader(t, sess)
+	if string(h["tool_profile"]) != `"none"` || string(h["tools"]) != "[]" {
+		t.Errorf("session header tool_profile = %s, tools = %s", h["tool_profile"], h["tools"])
+	}
+
+	// Without --tools, and with --tools none, the session continues as none.
+	for i, extra := range [][]string{nil, {"--tools", "none"}} {
+		fake := fakeapi.New(t, fakeapi.TextReply("more", events.Usage{}))
+		r = runQuill(t, fake, "and more", append([]string{"--workspace", ws, "--session", sess}, extra...)...)
+		if r.code != 0 {
+			t.Fatalf("continue %d: exit = %d; stderr: %s", i, r.code, r.stderr)
+		}
+		if r.lines[0]["tool_profile"] != "none" {
+			t.Errorf("continue %d: run.started tool_profile = %v", i, r.lines[0]["tool_profile"])
+		}
+		body := fake.Requests()[0]
+		req := request(t, body)
+		if req.Tools != nil || len(req.Messages) != 3+2*i {
+			t.Errorf("continue %d: tools = %s, %d messages", i, req.Tools, len(req.Messages))
+		}
+		if !bytes.Equal(req.System, request(t, fake1.Requests()[0]).System) {
+			t.Errorf("continue %d: system prompt changed", i)
+		}
+	}
+
+	// Another profile set explicitly, or an MCP server, is bad usage.
+	for _, extra := range [][]string{
+		{"--tools", "read-write"}, {"--tools", "read-only"}, {"--mcp-url", "http://127.0.0.1:1/mcp"},
+	} {
+		fake := fakeapi.New(t)
+		before, _ := os.ReadFile(sess)
+		r = runQuill(t, fake, "write it", append([]string{"--workspace", ws, "--session", sess}, extra...)...)
+		if r.code != 2 || r.stdout != "" || !strings.Contains(r.stderr, extra[0]) {
+			t.Errorf("%v: exit = %d, stdout = %q, stderr = %q", extra, r.code, r.stdout, r.stderr)
+		}
+		if n := len(fake.Requests()); n != 0 {
+			t.Errorf("%v: sent %d requests", extra, n)
+		}
+		if after, _ := os.ReadFile(sess); !bytes.Equal(before, after) {
+			t.Errorf("%v: session file changed", extra)
+		}
+	}
+}
+
+func TestE2EUnknownSessionProfileIsBadUsage(t *testing.T) {
+	ws, sess := t.TempDir(), filepath.Join(t.TempDir(), "s.jsonl")
+	h := `{"type":"session","format":2,"model":"claude-opus-5-5","effort":"high","tool_profile":"all","system":"s","tools":[]}` + "\n"
+	if err := os.WriteFile(sess, []byte(h), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fake := fakeapi.New(t)
+	r := runQuill(t, fake, "more", "--workspace", ws, "--session", sess)
+	if r.code != 2 || r.stdout != "" || !strings.Contains(r.stderr, "invalid tool_profile") {
+		t.Errorf("exit = %d, stdout = %q, stderr = %q", r.code, r.stdout, r.stderr)
+	}
+	if n := len(fake.Requests()); n != 0 {
+		t.Errorf("sent %d requests", n)
 	}
 }

@@ -812,3 +812,35 @@ func TestSummaryMustBeNonEmptyString(t *testing.T) {
 		t.Errorf("a summary after another block was not found")
 	}
 }
+
+// With the none profile, raise_blocker is not offered: a call to it is an
+// unknown tool like any other, and never ends the run blocked.
+func TestNoneProfileRefusesBlockerAndTools(t *testing.T) {
+	r1 := reply("", "tool_use", u1,
+		use("b", tools.BlockerTool, blockerOK),
+		use("w", "write", `{"path":"a.txt","content":"x"}`))
+	c := replies(r1, reply("the answer", "end_turn", u1))
+	h := newHarness(t, c, nil)
+	reg := tools.NewRegistry(tools.None, h.ws, nil)
+	h.loop.Registry, h.loop.Opts.Tools = reg, reg.Definitions()
+	res := h.loop.Run(context.Background(), context.Background(), firstMsg)
+
+	if res.Status != events.StatusCompleted || res.Blocker != nil || res.FinalText != "the answer" || res.Steps != 2 {
+		t.Fatalf("result %+v", res)
+	}
+	results := decodeUser(t, h.loop.History[2])
+	if len(results.Content) != 2 {
+		t.Fatalf("results %+v", results)
+	}
+	for i, name := range []string{tools.BlockerTool, "write"} {
+		if r := results.Content[i]; !r.IsError || r.Content != "unknown tool: "+name {
+			t.Errorf("%s result %+v", name, r)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(h.ws, "a.txt")); !os.IsNotExist(err) {
+		t.Fatalf("file was written: %v", err)
+	}
+	if string(c.reqs[0].Tools) != "[]" {
+		t.Errorf("request tools = %s", c.reqs[0].Tools)
+	}
+}

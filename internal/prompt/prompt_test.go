@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"unicode/utf8"
+
+	"quill/internal/tools"
 )
 
 type blk struct {
@@ -42,9 +44,27 @@ func ws(t *testing.T) string {
 }
 
 func TestSystemStable(t *testing.T) {
-	s := System()
-	if s != System() || !strings.HasPrefix(s, "You are Quill,") || !strings.Contains(s, "raise_blocker") {
-		t.Fatal("bad system prompt")
+	for _, p := range []tools.Profile{tools.ReadWrite, tools.ReadOnly} {
+		s := System(p)
+		if s != System(p) || !strings.HasPrefix(s, "You are Quill,") || !strings.Contains(s, "raise_blocker") {
+			t.Fatalf("%s: bad system prompt", p)
+		}
+	}
+	if System(tools.ReadOnly) != System(tools.ReadWrite) {
+		t.Fatal("read-only and read-write system prompts differ")
+	}
+}
+
+// The none profile has no tools, so its prompt names none of them.
+func TestSystemNone(t *testing.T) {
+	s := System(tools.None)
+	if s != System(tools.None) || !strings.HasPrefix(s, "You are Quill,") || s == System(tools.ReadWrite) {
+		t.Fatal("bad none system prompt")
+	}
+	for _, name := range []string{"raise_blocker", "shell", "glob", "tools provided"} {
+		if strings.Contains(s, name) {
+			t.Errorf("none system prompt mentions %q", name)
+		}
 	}
 }
 

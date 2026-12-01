@@ -108,6 +108,30 @@ func TestStepSendsCacheAndRawHistory(t *testing.T) {
 	}
 }
 
+func TestStepWithoutToolsOmitsField(t *testing.T) {
+	for _, tools := range []string{"", "[]"} {
+		srv := fakeapi.New(t, fakeapi.TextReply("ok", events.Usage{}))
+		c := newClient(t, srv.URL())
+		req := simpleRequest()
+		req.Tools = json.RawMessage(tools)
+		if _, err := c.Step(context.Background(), req); err != nil {
+			t.Fatal(err)
+		}
+		var top map[string]json.RawMessage
+		if err := json.Unmarshal(srv.Requests()[0], &top); err != nil {
+			t.Fatal(err)
+		}
+		for _, k := range []string{"tools", "tool_choice"} {
+			if v, ok := top[k]; ok {
+				t.Errorf("tools %q: request has %q: %s", tools, k, v)
+			}
+		}
+		if _, ok := top["messages"]; !ok {
+			t.Errorf("tools %q: request has no messages", tools)
+		}
+	}
+}
+
 func TestStepParsesToolUse(t *testing.T) {
 	input := `{"command": "ls -la"}`
 	srv := fakeapi.New(t, fakeapi.ToolReply("toolu_1", "shell", input))

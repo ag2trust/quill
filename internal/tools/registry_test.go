@@ -49,6 +49,49 @@ func TestDefinitionsStable(t *testing.T) {
 	if !bytes.Equal(w, NewRegistry(ReadWrite, "/z", nil).Definitions()) {
 		t.Fatal("write definitions differ")
 	}
+	// none: an empty array, not null, so the session header stays valid.
+	if n := NewRegistry(None, "/x", nil).Definitions(); string(n) != "[]" {
+		t.Fatalf("none definitions: %s", n)
+	}
+}
+
+func TestNoneRefusesEveryTool(t *testing.T) {
+	ws := newWS(t)
+	if err := os.WriteFile(filepath.Join(ws, "a.txt"), []byte("keep"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sh := &fakeShell{}
+	r := NewRegistry(None, ws, sh)
+	for name, input := range map[string]string{
+		"read":      `{"path":"a.txt"}`,
+		"write":     `{"path":"b.txt","content":"x"}`,
+		"edit":      `{"path":"a.txt","old_text":"keep","new_text":"x"}`,
+		"list":      `{}`,
+		"glob":      `{"pattern":"**"}`,
+		"search":    `{"pattern":"keep"}`,
+		"shell":     `{"command":"true"}`,
+		BlockerTool: `{"reason":"conflict","summary":"s","details":"d","question":"q"}`,
+	} {
+		if r.Offers(name) {
+			t.Errorf("none offers %s", name)
+		}
+		res := r.Run(context.Background(), name, json.RawMessage(input))
+		if !res.IsError || res.Content != "unknown tool: "+name {
+			t.Errorf("%s: got %+v", name, res)
+		}
+	}
+	if sh.got != "" {
+		t.Errorf("shell ran %q", sh.got)
+	}
+	if b, _ := os.ReadFile(filepath.Join(ws, "a.txt")); string(b) != "keep" {
+		t.Errorf("a.txt = %q", b)
+	}
+	if _, err := os.Stat(filepath.Join(ws, "b.txt")); !os.IsNotExist(err) {
+		t.Errorf("b.txt was written (stat err %v)", err)
+	}
+	if !NewRegistry(ReadOnly, ws, nil).Offers(BlockerTool) || !NewRegistry(ReadWrite, ws, nil).Offers("shell") {
+		t.Error("Offers is false for an offered tool")
+	}
 }
 
 func TestReadOnlyRefusesWrite(t *testing.T) {
@@ -143,7 +186,7 @@ func TestDefinitionsCopy(t *testing.T) {
 
 // Changing tool definitions invalidates every cached session prefix; update these hashes deliberately.
 func TestDefinitionsGolden(t *testing.T) {
-	for p, want := range map[Profile]string{ReadWrite: "9a8af1d118dffb904a6162b08c63a7700ad476f9c07687d5f8a8c8f74714cbc1", ReadOnly: "cbe82b833c847f7d429892da6009c7844e33fcb5f7377d0e498ed6081fc8f549"} {
+	for p, want := range map[Profile]string{ReadWrite: "9a8af1d118dffb904a6162b08c63a7700ad476f9c07687d5f8a8c8f74714cbc1", ReadOnly: "cbe82b833c847f7d429892da6009c7844e33fcb5f7377d0e498ed6081fc8f549", None: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"} {
 		sum := sha256.Sum256(NewRegistry(p, "/x", nil).Definitions())
 		if got := hex.EncodeToString(sum[:]); got != want {
 			t.Errorf("%s: sha256 %s, want %s", p, got, want)
