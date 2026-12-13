@@ -1,6 +1,6 @@
 module quill
 
-go 1.26.11
+go 1.26.12
 
 require (
 	github.com/anthropics/anthropic-sdk-go/v2 v2.7.0

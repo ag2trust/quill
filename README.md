@@ -53,7 +53,7 @@ sequenceDiagram
 
 Static binaries for linux/amd64, linux/arm64, and darwin/arm64 are on the
 [releases page](https://github.com/ag2trust/quill/releases), with `SHA256SUMS`; see
-[Releases](#releases-2026-11-20). To build from source, you need Go 1.26.11 or later. Either
+[Releases](#releases-2026-11-20). To build from source, you need Go 1.26.12 or later. Either
 way, you need an Anthropic API key.
 
 ```bash
